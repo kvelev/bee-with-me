@@ -74,7 +74,7 @@ function makeBgMountainsSource() {
   })
 }
 
-function makeOfflineSource() {
+function makeOfflineSource(mapInfo = null) {
   // Взимаме името на избраната MBTiles карта от localStorage
   const selectedMap = localStorage.getItem('selectedOfflineMap') || 'default'
 
@@ -89,10 +89,11 @@ function makeOfflineSource() {
     attributions: 'Offline',
     wrapX: false,
     transition: 0, // Изключваме плавното преливане, за да не прозират стари тайлове
+    maxZoom: mapInfo?.maxZoom ?? 22,
   })
 }
 
-function makeBasemapLayer(id) {
+function makeBasemapLayer(id, mapInfo = null) {
   let source
 
   switch (id) {
@@ -130,7 +131,7 @@ function makeBasemapLayer(id) {
       break
 
     case 'offline':
-      source = makeOfflineSource()
+      source = makeOfflineSource(mapInfo)
       break
   }
 
@@ -315,9 +316,25 @@ export function useMap(mapRef, positionList, trails, onCursorMGRS, onMeasure, gr
     img.src = src
   }
 
-  function setBasemap(id) {
+  async function setBasemap(id) {
     if (!shell.map) return
+    
     activeBasemapId = id
+
+    let mapInfo = null
+
+    if (id === 'offline') {
+      const HOST = import.meta.env.VITE_TILE_HOST
+      const PORT = import.meta.env.VITE_TILE_PORT
+
+      const response = await fetch(`http://${HOST}:${PORT}/api/current`)
+
+      if (!response.ok) {
+        throw new Error('Не може да се прочете информацията за офлайн картата')
+      }
+
+      mapInfo = await response.json()
+    }
 
     // 1. Изчистваме източника на стария слой от паметта
     if (basemapLayer) {
@@ -329,7 +346,7 @@ export function useMap(mapRef, positionList, trails, onCursorMGRS, onMeasure, gr
 
     // 2. Създаваме новия слой (който ще извика обновения makeOfflineSource()) и го слагаме на мястото
     //    на стария (първи слой на картата)
-    basemapLayer = makeBasemapLayer(id)
+    basemapLayer = makeBasemapLayer(id, mapInfo)
     shell.setBasemap(basemapLayer)
   }
 
