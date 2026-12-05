@@ -1,0 +1,259 @@
+# Import contracts of the modular monolith (plan 2026-11-07-vs-step0-kernel-and-guards.md, sections 1 and 4).
+# ignore_imports is the ratchet allowlist: it may only shrink (test_allowlist_never_grows), a stale line fails
+# the run (unmatched_ignore_imports_alerting), and every line says when it must be gone ("# until step N").
+# Shrink it with: python backend/tests/architecture/regen.py --remove-stale. Nothing adds lines for you.
+
+[tool.importlinter]
+root_package = "backend"
+include_external_packages = true
+unmatched_ignore_imports_alerting = "error"
+
+[[tool.importlinter.contracts]]
+id = "kernel"
+name = "kernel imports no module"
+type = "forbidden"
+source_modules = ["backend.core"]
+forbidden_modules = [
+    "backend.routers",
+    "backend.fire",
+    "backend.hardware_reader",
+    "backend.simulation",
+    "backend.main",
+    "backend.modules",
+]
+allow_indirect_imports = true
+ignore_imports = [
+]
+
+[[tool.importlinter.contracts]]
+id = "shims"
+name = "legacy shims are not imported by production code"
+type = "forbidden"
+source_modules = [
+    "backend.routers",
+    "backend.fire",
+    "backend.hardware_reader",
+    "backend.simulation",
+    "backend.main",
+    "backend.db",
+    "backend.auth",
+    "backend.modules",
+]
+forbidden_modules = [
+    "backend.database",
+    "backend.config",
+    "backend.json_columns",
+    "backend.ws",
+]
+allow_indirect_imports = true
+ignore_imports = [
+    "backend.auth -> backend.config",  # until step 5
+    "backend.auth -> backend.database",  # until step 5
+    "backend.db.migrate -> backend.config",  # until step 5
+    "backend.hardware_reader.hid_reader -> backend.config",  # until step 3
+    "backend.hardware_reader.hid_reader -> backend.ws",  # until step 3
+    "backend.hardware_reader.reader -> backend.config",  # until step 3
+    "backend.hardware_reader.reader -> backend.ws",  # until step 3
+    "backend.main -> backend.config",  # until step 5
+    "backend.main -> backend.database",  # until step 5
+    "backend.main -> backend.ws",  # until step 5
+    "backend.routers.auth -> backend.config",  # until step 5
+    "backend.routers.auth -> backend.database",  # until step 5
+    "backend.routers.devices -> backend.database",  # until step 4
+    "backend.routers.export -> backend.database",  # until step 5
+    "backend.routers.groups -> backend.database",  # until step 4
+    "backend.routers.groups -> backend.json_columns",  # until step 4
+    "backend.routers.test -> backend.database",  # until step 5
+    "backend.routers.tiles -> backend.config",  # until step 5
+    "backend.routers.users -> backend.database",  # until step 4
+    "backend.routers.users -> backend.json_columns",  # until step 4
+    "backend.routers.ws -> backend.ws",  # until step 5
+    "backend.simulation -> backend.database",  # until step 5
+]
+
+[[tool.importlinter.contracts]]
+id = "fire-private"
+name = "fire internals are private"
+type = "forbidden"
+source_modules = [
+    "backend.routers",
+    "backend.main",
+    "backend.simulation",
+    "backend.hardware_reader",
+    "backend.modules",
+]
+forbidden_modules = ["backend.fire"]
+allow_indirect_imports = true
+ignore_imports = [
+]
+
+[[tool.importlinter.contracts]]
+id = "routers-independent"
+name = "routers are independent"
+type = "independence"
+modules = ["backend.routers.*"]
+ignore_imports = [
+]
+
+[[tool.importlinter.contracts]]
+id = "domain-pure"
+name = "domain is pure"
+type = "forbidden"
+source_modules = ["backend.modules.*.domain"]
+forbidden_modules = [
+    "asyncpg",
+    "httpx",
+    "fastapi",
+    "backend.modules.*.infrastructure",
+]
+allow_indirect_imports = true
+ignore_imports = [
+]
+
+[[tool.importlinter.contracts]]
+id = "boundary-settings"
+name = "module boundary: settings"
+type = "forbidden"
+source_modules = [
+    "backend.routers",
+    "backend.fire",
+    "backend.hardware_reader",
+    "backend.simulation",
+    "backend.main",
+    "backend.auth",
+    "backend.db",
+    "backend.modules.fire",
+    "backend.modules.weather",
+    "backend.modules.tracking",
+    "backend.modules.sos",
+]
+forbidden_modules = [
+    "backend.modules.settings.domain",
+    "backend.modules.settings.http",
+    "backend.modules.settings.infrastructure",
+    "backend.modules.settings.module",
+]
+allow_indirect_imports = true
+ignore_imports = [
+    "backend.routers.settings -> backend.modules.settings.http",  # until step 5
+]
+
+[[tool.importlinter.contracts]]
+id = "boundary-weather"
+name = "module boundary: weather"
+type = "forbidden"
+source_modules = [
+    "backend.routers",
+    "backend.fire",
+    "backend.hardware_reader",
+    "backend.simulation",
+    "backend.main",
+    "backend.auth",
+    "backend.db",
+    "backend.modules.fire",
+    "backend.modules.settings",
+    "backend.modules.tracking",
+    "backend.modules.sos",
+]
+forbidden_modules = [
+    "backend.modules.weather.http",
+    "backend.modules.weather.module",
+]
+allow_indirect_imports = true
+ignore_imports = [
+    "backend.routers.weather -> backend.modules.weather.http",  # until step 5
+]
+
+[[tool.importlinter.contracts]]
+id = "boundary-fire"
+name = "module boundary: fire"
+type = "forbidden"
+source_modules = [
+    "backend.routers",
+    "backend.fire",
+    "backend.hardware_reader",
+    "backend.simulation",
+    "backend.main",
+    "backend.auth",
+    "backend.db",
+    "backend.modules.settings",
+    "backend.modules.weather",
+    "backend.modules.tracking",
+    "backend.modules.sos",
+]
+forbidden_modules = [
+    "backend.modules.fire.domain",
+    "backend.modules.fire.http",
+    "backend.modules.fire.infrastructure",
+    "backend.modules.fire.module",
+    "backend.modules.fire.tasks",
+]
+allow_indirect_imports = true
+ignore_imports = [
+    "backend.fire.models -> backend.modules.fire.domain.models",  # until step 5
+    "backend.fire.parse -> backend.modules.fire.domain.parse",  # until step 5
+    "backend.fire.proximity -> backend.modules.fire.domain.proximity",  # until step 5
+    "backend.fire.h3index -> backend.modules.fire.domain.h3index",  # until step 5
+    "backend.fire.repository -> backend.modules.fire.infrastructure.repository",  # until step 5
+    "backend.fire.sources -> backend.modules.fire.infrastructure.sources",  # until step 5
+    "backend.fire.poller -> backend.modules.fire.infrastructure.poller",  # until step 5
+    "backend.fire.service -> backend.modules.fire.infrastructure.service",  # until step 5
+    "backend.routers.fire -> backend.modules.fire.http",  # until step 5
+]
+
+[[tool.importlinter.contracts]]
+id = "boundary-tracking"
+name = "module boundary: tracking"
+type = "forbidden"
+source_modules = [
+    "backend.routers",
+    "backend.fire",
+    "backend.hardware_reader",
+    "backend.simulation",
+    "backend.main",
+    "backend.auth",
+    "backend.db",
+    "backend.modules.fire",
+    "backend.modules.settings",
+    "backend.modules.weather",
+    "backend.modules.sos",
+]
+forbidden_modules = [
+    "backend.modules.tracking.domain",
+    "backend.modules.tracking.http",
+    "backend.modules.tracking.infrastructure",
+    "backend.modules.tracking.module",
+    "backend.modules.tracking.tasks",
+]
+allow_indirect_imports = true
+ignore_imports = [
+    "backend.routers.locations -> backend.modules.tracking.http",  # until step 5
+]
+
+[[tool.importlinter.contracts]]
+id = "boundary-sos"
+name = "module boundary: sos"
+type = "forbidden"
+source_modules = [
+    "backend.routers",
+    "backend.fire",
+    "backend.hardware_reader",
+    "backend.simulation",
+    "backend.main",
+    "backend.auth",
+    "backend.db",
+    "backend.modules.fire",
+    "backend.modules.settings",
+    "backend.modules.weather",
+    "backend.modules.tracking",
+]
+forbidden_modules = [
+    "backend.modules.sos.domain",
+    "backend.modules.sos.http",
+    "backend.modules.sos.infrastructure",
+    "backend.modules.sos.module",
+]
+allow_indirect_imports = true
+ignore_imports = [
+    "backend.routers.locations -> backend.modules.sos.http",  # until step 5
+]

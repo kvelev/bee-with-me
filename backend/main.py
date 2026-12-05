@@ -1,7 +1,7 @@
 import asyncio
 import logging
 import math
-from contextlib import asynccontextmanager, suppress
+from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import FastAPI, Request
@@ -11,19 +11,21 @@ from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 
-from .auth import hash_password
+from .auth import get_current_user, hash_password
 from .config import settings
 from .version import APP_VERSION
 from .database import close_pool, get_pool, init_pool
 from .db.migrate import BackupRequiredError, MigrationError, UpdateRequiredError, has_user_tables, migrate, status
-from .routers import auth, devices, export, fire, groups, locations, users, ws, test, hardware_reader, tiles, weather
-from .routers import settings as settings_router
+from .routers import auth, devices, export, groups, users, ws, test, hardware_reader, tiles
 from .ws import manager
-from .fire import poller as fire_poller
-from .fire.repository import anonymise_alerts, anonymise_hotspots, prune_fire_data
-from .fire.service import service as fire_alarm
+from .core.modules import include_module_routers, recheck_module_routers, start_module_tasks, stop_module_tasks
+from .modules import MODULES
+from .core.request_id import RequestIdLogFilter, RequestIdMiddleware, make_log_formatter
 
-logging.basicConfig(level=logging.INFO)
+_log_handler = logging.StreamHandler()
+_log_handler.setFormatter(make_log_formatter())
+_log_handler.addFilter(RequestIdLogFilter())
+logging.basicConfig(level=logging.INFO, handlers=[_log_handler])
 logger = logging.getLogger(__name__)
 
 UPLOADS_DIR = Path(__file__).resolve().parent / 'uploads'
@@ -35,46 +37,6 @@ def _log_task_failure(task: asyncio.Task, name: str) -> None:
     exc = task.exception()
     if exc is not None:
         logger.error('%s task crashed: %s', name, exc, exc_info=exc)
-
-
-async def _cleanup_old_locations() -> None:
-    first_pass = True
-    while True:
-        # Run once shortly after boot, then daily. A field laptop is powered down between
-        # operations, so a task that sleeps 24h before its first pass never runs at all.
-        await asyncio.sleep(30 if first_pass else 86_400)
-        first_pass = False
-        try:
-            async with get_pool().acquire() as conn:
-                deleted = await conn.fetchval(
-                    "WITH d AS (DELETE FROM location_events"
-                    " WHERE recorded_at < NOW() - ($1 || ' days')::interval RETURNING 1)"
-                    " SELECT COUNT(*) FROM d",
-                    str(settings.location_retention_days),
-                )
-                logger.info('Location cleanup: removed %d events older than %d days',
-                            deleted or 0, settings.location_retention_days)
-        except Exception as exc:
-            logger.warning('Location cleanup failed: %s', exc)
-        try:
-            async with get_pool().acquire() as conn:
-                anonymised = await anonymise_alerts(conn, settings.location_retention_days)
-                logger.info('Fire alert anonymisation: anonymised %d resolved alerts', anonymised)
-        except Exception as exc:
-            logger.warning('Fire alert anonymisation failed: %s', exc)
-        try:
-            async with get_pool().acquire() as conn:
-                anonymised = await anonymise_hotspots(conn, settings.location_retention_days)
-                logger.info('Fire hotspot anonymisation: anonymised %d hotspots', anonymised or 0)
-        except Exception as exc:
-            logger.warning('Fire hotspot anonymisation failed: %s', exc)
-        try:
-            async with get_pool().acquire() as conn:
-                pruned = await prune_fire_data(conn)
-                logger.info('Fire data cleanup: removed %d hotspots, %d burnt areas, %d disabled zones',
-                            pruned['fire_hotspots'], pruned['fire_burnt_areas'], pruned['fire_suppression_zones'])
-        except Exception as exc:
-            logger.warning('Fire data prune failed: %s', exc)
 
 
 def _warn_insecure_defaults() -> None:
@@ -163,20 +125,15 @@ async def _ensure_default_admin() -> None:
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     _warn_insecure_defaults()
+    # a route added to a module router after the loader checked it stops the start here (nothing is caught)
+    recheck_module_routers(app)
     await init_pool()
     logger.info('Database pool ready')
     await _run_migrations()
     await _ensure_default_admin()
 
-    notify_task  = asyncio.create_task(manager.listen_notifications())
-    cleanup_task = asyncio.create_task(_cleanup_old_locations())
-    fire_task = asyncio.create_task(fire_poller.run())
-    fire_task.add_done_callback(lambda t: _log_task_failure(t, 'Fire poller'))
-    # Hooks only signal re-evaluation; the single alarm actor does the work and never raises into a router/poller.
-    fire_poller.after_refresh = fire_alarm.request_evaluation
-    settings_router.after_change = fire_alarm.request_evaluation
-    alarm_task = asyncio.create_task(fire_alarm.run())
-    alarm_task.add_done_callback(lambda t: _log_task_failure(t, 'Fire alarm'))
+    notify_task = asyncio.create_task(manager.listen_notifications())
+    module_tasks = start_module_tasks(MODULES, _log_task_failure)
 
     # Serial (LoRaWAN) reader — runs only when a real port is available
     serial_task = None
@@ -200,21 +157,22 @@ async def lifespan(app: FastAPI):
 
     yield
 
-    notify_task.cancel()
-    cleanup_task.cancel()
-    fire_task.cancel()
-    alarm_task.cancel()
-    if serial_task:
-        serial_task.cancel()
-    if hid_task:
-        hid_task.cancel()
-    if settings.enable_test_endpoints:
-        from .simulation import simulation
-        await simulation.stop()
-    # The alarm task may hold a pooled connection mid-tick: let its cancellation finish before the pool closes.
-    with suppress(asyncio.CancelledError):
-        await alarm_task
-    await close_pool()
+    try:
+        notify_task.cancel()
+        if serial_task:
+            serial_task.cancel()
+        if hid_task:
+            hid_task.cancel()
+        if settings.enable_test_endpoints:
+            from .simulation import simulation
+            await simulation.stop()
+    finally:
+        # The module tasks (the fire alarm may hold a pooled connection mid-tick) are cancelled and awaited before the
+        # pool closes (B93: even when the shutdown above raised).
+        try:
+            await stop_module_tasks(module_tasks)
+        finally:
+            await close_pool()
 
 
 app = FastAPI(title='Bee With Me API', version=APP_VERSION, lifespan=lifespan)
@@ -249,22 +207,20 @@ app.add_middleware(
     allow_methods=['*'],
     allow_headers=['*'],
 )
+app.add_middleware(RequestIdMiddleware)
 
 app.include_router(auth.router)
 app.include_router(users.router)
 app.include_router(groups.router)
 app.include_router(devices.router)
-app.include_router(locations.router)
 app.include_router(export.router)
-app.include_router(fire.router)
-app.include_router(settings_router.router)
+include_module_routers(app, MODULES, auth=get_current_user)
 app.include_router(ws.router)
 if settings.enable_test_endpoints:
     app.include_router(test.router)
     logger.warning('Test/simulation endpoints ENABLED — /api/test/simulate writes fabricated positions')
 app.include_router(hardware_reader.router)
 app.include_router(tiles.router)
-app.include_router(weather.router)
 
 
 UPLOADS_DIR.mkdir(parents=True, exist_ok=True)

@@ -1,0 +1,109 @@
+{
+  "completed_step": 2,
+  "sql_writes": [
+    {
+      "file": "main.py",
+      "table": "users",
+      "verb": "INSERT",
+      "until": 5
+    },
+    {
+      "file": "simulation.py",
+      "table": "devices",
+      "verb": "INSERT",
+      "until": 4
+    },
+    {
+      "file": "simulation.py",
+      "table": "devices",
+      "verb": "UPDATE",
+      "until": 4
+    },
+    {
+      "file": "simulation.py",
+      "table": "groups",
+      "verb": "INSERT",
+      "until": 4
+    },
+    {
+      "file": "simulation.py",
+      "table": "user_groups",
+      "verb": "INSERT",
+      "until": 4
+    },
+    {
+      "file": "simulation.py",
+      "table": "users",
+      "verb": "INSERT",
+      "until": 4
+    },
+    {
+      "file": "simulation.py",
+      "table": "users",
+      "verb": "UPDATE",
+      "until": 4
+    }
+  ],
+  "module_edges": [
+    {
+      "from": "backend.modules.settings.http",
+      "to": "backend.modules.fire.api",
+      "until": 4
+    },
+    {
+      "from": "backend.modules.settings.infrastructure.publisher",
+      "to": "backend.modules.fire.api",
+      "until": 4
+    },
+    {
+      "from": "backend.routers.users",
+      "to": "backend.modules.fire.api",
+      "until": 4
+    },
+    {
+      "from": "backend.routers.devices",
+      "to": "backend.modules.fire.api",
+      "until": 4
+    },
+    {
+      "from": "backend.routers.users",
+      "to": "backend.modules.tracking.api",
+      "until": 4
+    },
+    {
+      "from": "backend.routers.users",
+      "to": "backend.modules.sos.api",
+      "until": 4
+    },
+    {
+      "from": "backend.routers.devices",
+      "to": "backend.modules.tracking.api",
+      "until": 4
+    },
+    {
+      "from": "backend.routers.devices",
+      "to": "backend.modules.sos.api",
+      "until": 4
+    },
+    {
+      "from": "backend.routers.test",
+      "to": "backend.modules.tracking.api",
+      "until": 3
+    },
+    {
+      "from": "backend.routers.test",
+      "to": "backend.modules.sos.api",
+      "until": 3
+    },
+    {
+      "from": "backend.simulation",
+      "to": "backend.modules.tracking.api",
+      "until": 3
+    },
+    {
+      "from": "backend.simulation",
+      "to": "backend.modules.sos.api",
+      "until": 3
+    }
+  ]
+}
